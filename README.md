@@ -24,3 +24,12 @@ validates that list and copies it to the output directory.
 Scoring is organic only: likes plus twice reposts and quotes that the posts
 gain after the entry is submitted. No bought, botted, self-made or
 coordinated engagement.
+
+## How the checker works
+
+`main.ts` reads `POSTS.json`, confirms it names between one and four
+X status addresses, checks they all belong to one account with no
+repeats, copies the file unchanged into the output directory, and
+prints a one-line summary of the accepted posts. It uses only the
+Node standard library and makes no network requests, so the same
+input always produces the same output.

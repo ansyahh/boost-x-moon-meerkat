@@ -1,66 +1,72 @@
-// Entry program for the make.fun boost-x bounty, 24 December 2026 edition.
+// Boost-x entry checker, edition of 24 December 2026.
 //
-// The entry itself lives on X: up to four quote posts listed in POSTS.json.
-// This program's only job is to sanity-check that list and copy it,
-// unchanged, into the output directory. Node 22 standard library only,
-// no network, deterministic output.
+// The real entry is the set of quote posts on X named in POSTS.json.
+// This program validates that list locally and mirrors it, byte for
+// byte, into the output folder. It also prints a one-line summary so
+// a human running it by hand can see what was accepted. Only the
+// Node standard library is used, and nothing touches the network.
 
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const botDir = process.env.MAKEFUN_BOT_DIR ?? "/bot";
 const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-
 const sourcePath = join(botDir, "POSTS.json");
-const raw = readFileSync(sourcePath, "utf8");
 
-let parsed: unknown;
+function fail(reason: string): never {
+  throw new Error(`POSTS.json rejected: ${reason}`);
+}
+
+let document: unknown;
 try {
-  parsed = JSON.parse(raw);
+  document = JSON.parse(readFileSync(sourcePath, "utf8"));
 } catch {
-  throw new Error("POSTS.json is not valid JSON");
+  fail("the file does not parse as JSON");
 }
 
-if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-  throw new Error('POSTS.json must be an object like {"posts": [...]}');
+if (typeof document !== "object" || document === null || Array.isArray(document)) {
+  fail('expected an object shaped like {"posts": [...]}');
 }
 
-const posts = (parsed as { posts?: unknown }).posts;
+const posts = (document as { posts?: unknown }).posts;
 if (!Array.isArray(posts)) {
-  throw new Error('POSTS.json must carry a "posts" array');
+  fail('the "posts" field must be an array');
 }
-if (posts.length < 1 || posts.length > 4) {
-  throw new Error(`POSTS.json must name 1 to 4 posts, got ${posts.length}`);
+if (posts.length === 0 || posts.length > 4) {
+  fail(`between 1 and 4 posts are allowed, found ${posts.length}`);
 }
 
-// Each named post must be an x.com (or twitter.com) status address, every
-// one from the same account, and none of them named twice.
-const addressPattern =
+// A valid entry names status pages on x.com or twitter.com, every
+// one of them written by the same account, with no repeats.
+const statusPattern =
   /^https:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,15})\/status\/(\d+)(?:[?#].*)?$/;
 
-const seenIds = new Set<string>();
-let handle: string | null = null;
+const seenStatusIds = new Set<string>();
+let account: string | null = null;
 
-for (const item of posts) {
-  if (typeof item !== "string") {
-    throw new Error("every item in posts must be a string address");
+for (const entry of posts) {
+  if (typeof entry !== "string") {
+    fail("every post must be given as a string address");
   }
-  const match = addressPattern.exec(item.trim());
+  const match = statusPattern.exec(entry.trim());
   if (match === null) {
-    throw new Error(`not an X post address: ${item}`);
+    fail(`not an X status address: ${entry}`);
   }
-  const [, author, id] = match;
-  if (handle === null) {
-    handle = author.toLowerCase();
-  } else if (author.toLowerCase() !== handle) {
-    throw new Error("all posts must come from one X account");
+  const author = match[1].toLowerCase();
+  const statusId = match[2];
+  if (account === null) {
+    account = author;
+  } else if (author !== account) {
+    fail("all posts must belong to a single X account");
   }
-  if (seenIds.has(id)) {
-    throw new Error(`post named twice: ${item}`);
+  if (seenStatusIds.has(statusId)) {
+    fail(`the same post is named twice: ${entry}`);
   }
-  seenIds.add(id);
+  seenStatusIds.add(statusId);
 }
 
-// The list checks out: hand it over exactly as written.
+// Everything checks out: mirror the list exactly as written and
+// report a short summary of what was accepted.
 mkdirSync(outputDir, { recursive: true });
 copyFileSync(sourcePath, join(outputDir, "POSTS.json"));
+console.log(`accepted ${posts.length} post(s) from @${account}`);
